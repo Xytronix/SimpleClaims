@@ -91,7 +91,7 @@ public class ChunkInfoGui extends InteractiveCustomUIPage<ChunkInfoGui.ChunkInfo
             var chunk = manager.getChunk(dimension, x, z);
             if (claim) {
                 if (isOp) {
-                    if (chunk == null && manager.hasEnoughClaimsLeft(playerParty)) {
+                    if ((chunk == null || manager.getPartyById(chunk.getPartyOwner()) == null) && manager.hasEnoughClaimsLeft(playerParty)) {
                         manager.claimChunkBy(dimension, x, z, playerParty, playerInstance, playerRef);
                         ClaimManager.getInstance().queueMapUpdate(playerInstance.getWorld(), x, z);
                     }

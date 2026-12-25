@@ -200,7 +200,7 @@ public class PartyInfoEditGui extends InteractiveCustomUIPage<PartyInfoEditGui.P
                         playerRef.sendMessage(CommandMessages.PARTY_MEMBER_LIMIT_REACHED);
                         return;
                     }
-                    if (!this.info.isOwnerOrMember(this.inviteDropdown) && ClaimManager.getInstance().getPartyFromPlayer(this.inviteDropdown) == null) {
+                    if (!this.info.isOwnerOrMember(this.inviteDropdown)) {
                         var invited = Universe.get().getPlayer(this.inviteDropdown);
                         if (invited != null) {
                             ClaimManager.getInstance().invitePlayerToParty(invited, this.info, this.playerRef);
