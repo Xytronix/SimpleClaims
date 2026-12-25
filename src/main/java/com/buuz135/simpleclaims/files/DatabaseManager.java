@@ -22,6 +22,7 @@ public class DatabaseManager {
 
     private final HytaleLogger logger;
     private Connection connection;
+    private final List<Runnable> unsavedWrites = new ArrayList<>();
 
     public DatabaseManager(HytaleLogger logger) {
         this.logger = logger;
@@ -183,36 +184,69 @@ public class DatabaseManager {
         }
     }
 
-    public synchronized void runInTransaction(List<Runnable> tasks) {
+    /**
+     * Runs the tasks in one transaction, after any earlier ones that are still unsaved.
+     *
+     * @return false if nothing could be committed, the tasks are then kept and run again by the next call
+     */
+    public synchronized boolean runInTransaction(List<Runnable> tasks) {
+        unsavedWrites.addAll(tasks);
+        if (unsavedWrites.isEmpty()) return true;
+        if (connection == null) {
+            logger.at(Level.SEVERE).log("Cannot save " + unsavedWrites.size() + " changes: database connection is null");
+            unsavedWrites.clear();
+            return true;
+        }
         try {
             connection.setAutoCommit(false);
-            try {
-                for (Runnable task : tasks) {
-                    Savepoint savepoint = connection.setSavepoint();
-                    try {
-                        task.run();
-                    } catch (Throwable t) {
-                        logger.at(Level.SEVERE).withCause(t).log("Failed to run database write");
-                        connection.rollback(savepoint);
-                    }
-                    connection.releaseSavepoint(savepoint);
-                }
-                connection.commit();
-            } finally {
-                connection.setAutoCommit(true);
+            // The save methods only print their errors, so take the write lock before running any of them
+            try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate("DELETE FROM claims WHERE 0");
             }
+            for (Runnable task : unsavedWrites) {
+                Savepoint savepoint = connection.setSavepoint();
+                try {
+                    task.run();
+                } catch (Throwable t) {
+                    logger.at(Level.SEVERE).withCause(t).log("Failed to run database write");
+                    connection.rollback(savepoint);
+                }
+                connection.releaseSavepoint(savepoint);
+            }
+            connection.commit();
+            unsavedWrites.clear();
+            return true;
         } catch (SQLException e) {
-            e.printStackTrace();
+            logger.at(Level.SEVERE).log("Failed to save " + unsavedWrites.size() + " changes, keeping them for the next attempt: " + e.getMessage());
+            try {
+                connection.rollback();
+            } catch (SQLException ignored) {
+                // SQLite already rolled the transaction back by itself
+            }
+            return false;
+        } finally {
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // Only fails when no transaction is open, the driver is back in auto-commit mode either way
+            }
         }
     }
 
-    public void close() {
+    public synchronized void close() {
         if (connection == null) return;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (runInTransaction(List.of())) break;
+        }
+        if (!unsavedWrites.isEmpty()) {
+            logger.at(Level.SEVERE).log("Closing the database with " + unsavedWrites.size() + " unsaved changes");
+        }
         try {
             connection.close();
         } catch (SQLException e) {
             e.printStackTrace();
         }
+        connection = null;
     }
 
     public boolean isMigrationNecessary() {

@@ -29,8 +29,9 @@ import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.logging.Level;
@@ -52,8 +53,9 @@ public class ClaimManager {
     private Set<UUID> adminOverrides;
     private DatabaseManager databaseManager;
     private HashMap<String, LongSet> mapUpdateQueue;
-    private ExecutorService executorService;
+    private ScheduledExecutorService executorService;
     private final Queue<Runnable> pendingWrites = new ConcurrentLinkedQueue<>();
+    private boolean retryScheduled; // Only used by the writer thread
 
     public static ClaimManager getInstance() {
         return INSTANCE;
@@ -72,7 +74,7 @@ public class ClaimManager {
         this.adminOverrides = new HashSet<>();
         this.databaseManager = new DatabaseManager(logger);
         this.mapUpdateQueue = new HashMap<>();
-        this.executorService = Executors.newSingleThreadExecutor();
+        this.executorService = Executors.newSingleThreadScheduledExecutor();
 
         FileUtils.ensureMainDirectory();
 
@@ -534,18 +536,36 @@ public class ClaimManager {
 
     public void runAsync(Runnable runnable) {
         this.pendingWrites.add(runnable);
-        this.executorService.execute(this::flushPendingWrites);
+        try {
+            this.executorService.execute(this::flushPendingWrites);
+        } catch (RejectedExecutionException e) {
+            if (this.pendingWrites.remove(runnable)) {
+                logger.at(Level.WARNING).log("Dropped a save requested after shutdown");
+            }
+        }
     }
 
     private void flushPendingWrites() {
+        if (this.retryScheduled) return;
+        if (this.databaseManager.runInTransaction(this.drainPendingWrites())) return;
+        this.retryScheduled = true;
+        try {
+            this.executorService.schedule(() -> {
+                this.retryScheduled = false;
+                this.flushPendingWrites();
+            }, 5, TimeUnit.SECONDS);
+        } catch (RejectedExecutionException e) {
+            // Shutting down, shutdown() saves what is left
+        }
+    }
+
+    private List<Runnable> drainPendingWrites() {
         List<Runnable> batch = new ArrayList<>();
         Runnable task;
         while ((task = this.pendingWrites.poll()) != null) {
             batch.add(task);
         }
-        if (!batch.isEmpty()) {
-            this.databaseManager.runInTransaction(batch);
-        }
+        return batch;
     }
 
     public void shutdown() {
@@ -559,6 +579,7 @@ public class ClaimManager {
                 interrupted = true;
             }
         }
+        this.databaseManager.runInTransaction(this.drainPendingWrites());
         this.databaseManager.close();
         if (interrupted) Thread.currentThread().interrupt();
     }
