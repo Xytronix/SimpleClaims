@@ -189,6 +189,14 @@ public class PartyInfo {
         if (!Main.CONFIG.get().isScaleClaimLimitByMembers()) {
             return Permissions.isResolved(owner);
         }
+        return areAllMembersResolved();
+    }
+
+    public boolean isBonusLimitResolved() {
+        return !Main.CONFIG.get().isScaleClaimLimitByMembers() || areAllMembersResolved();
+    }
+
+    private boolean areAllMembersResolved() {
         boolean resolved = true;
         for (UUID member : getAllMembers()) {
             resolved &= Permissions.isResolved(member);

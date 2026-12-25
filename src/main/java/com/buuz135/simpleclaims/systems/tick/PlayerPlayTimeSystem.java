@@ -2,6 +2,7 @@ package com.buuz135.simpleclaims.systems.tick;
 
 import com.buuz135.simpleclaims.Main;
 import com.buuz135.simpleclaims.claim.ClaimManager;
+import com.buuz135.simpleclaims.claim.party.PartyInfo;
 import com.buuz135.simpleclaims.claim.party.PartyOverride;
 import com.buuz135.simpleclaims.claim.party.PartyOverrides;
 import com.buuz135.simpleclaims.util.Permissions;
@@ -45,7 +46,13 @@ public class PlayerPlayTimeSystem extends DelayedEntitySystem<EntityStore> {
         float currentTime = nameEntry != null ? nameEntry.getPlayTime() : 0f;
         currentTime += 60;
 
-        float targetSeconds = gainMinutes * 60f;
+        ClaimManager.getInstance().setPlayerPlayTime(uuid, earnBonusChunks(party, currentTime, gainMinutes * 60f));
+    }
+
+    static float earnBonusChunks(PartyInfo party, float currentTime, float targetSeconds) {
+        // Keep the play time until the limit is known, the bonus is granted on a later tick
+        if (currentTime < targetSeconds || !party.isBonusLimitResolved()) return currentTime;
+
         while (currentTime >= targetSeconds) {
             currentTime -= targetSeconds;
 
@@ -59,7 +66,7 @@ public class PlayerPlayTimeSystem extends DelayedEntitySystem<EntityStore> {
                 break; // reached max bonus limit, no point in continuing the loop
             }
         }
-        ClaimManager.getInstance().setPlayerPlayTime(uuid, currentTime);
+        return currentTime;
     }
 
     @Override

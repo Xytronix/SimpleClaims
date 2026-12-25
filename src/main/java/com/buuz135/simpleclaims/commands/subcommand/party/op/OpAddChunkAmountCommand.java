@@ -43,6 +43,11 @@ public class OpAddChunkAmountCommand extends AbstractAsyncCommand {
             return CompletableFuture.completedFuture(null);
         }
         
+        if (!party.isBonusLimitResolved()) {
+            sender.sendMessage(CommandMessages.CLAIM_LIMIT_LOADING);
+            return CompletableFuture.completedFuture(null);
+        }
+
         int currentBonuses = party.getBonusChunks();
         int maxBonusLimit = party.getMaxBonusLimit();
 
