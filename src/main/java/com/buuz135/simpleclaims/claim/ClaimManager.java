@@ -56,6 +56,7 @@ public class ClaimManager {
     private ScheduledExecutorService executorService;
     private final Queue<Runnable> pendingWrites = new ConcurrentLinkedQueue<>();
     private boolean retryScheduled; // Only used by the writer thread
+    private volatile boolean closed;
 
     public static ClaimManager getInstance() {
         return INSTANCE;
@@ -539,7 +540,8 @@ public class ClaimManager {
         try {
             this.executorService.execute(this::flushPendingWrites);
         } catch (RejectedExecutionException e) {
-            if (this.pendingWrites.remove(runnable)) {
+            // Until then the last drain in shutdown() still saves it
+            if (this.closed && this.pendingWrites.remove(runnable)) {
                 logger.at(Level.WARNING).log("Dropped a save requested after shutdown");
             }
         }
@@ -579,6 +581,7 @@ public class ClaimManager {
                 interrupted = true;
             }
         }
+        this.closed = true;
         this.databaseManager.runInTransaction(this.drainPendingWrites());
         this.databaseManager.close();
         if (interrupted) Thread.currentThread().interrupt();

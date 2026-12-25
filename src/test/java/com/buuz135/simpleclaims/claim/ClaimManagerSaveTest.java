@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -66,6 +67,22 @@ class ClaimManagerSaveTest {
 
         try (var otherProcess = connect()) {
             assertEquals(Set.of("before"), savedNames(otherProcess));
+        }
+    }
+
+    @Test
+    void saveRequestedDuringShutdownIsKept() throws Exception {
+        var field = ClaimManager.class.getDeclaredField("executorService");
+        field.setAccessible(true);
+        var executor = (ExecutorService) field.get(manager);
+        manager.runAsync(() -> {
+            while (!executor.isShutdown()) Thread.onSpinWait();
+            manager.setPlayerName(UUID.randomUUID(), "during", 1);
+        });
+        manager.shutdown();
+
+        try (var otherProcess = connect()) {
+            assertEquals(Set.of("during"), savedNames(otherProcess));
         }
     }
 
