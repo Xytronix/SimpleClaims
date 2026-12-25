@@ -432,7 +432,7 @@ public class PartyInfo {
     }
 
     public void setPermission(UUID uuid, String permission, boolean value) {
-        permissionOverrides.computeIfAbsent(uuid, k -> new HashMap<>()).put(permission, value);
+        permissionOverrides.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(permission, value);
     }
 
     public void removePermission(UUID uuid, String permission) {
